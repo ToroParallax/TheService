@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RestoApp | Sistema Pedidos</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Firebase (Modular SDK via CDN not simple for standalone without Import Maps, using Mock Mode for simplicity in standalone) -->
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        .fade-enter-active,
+        .fade-leave-active {
+            transition: opacity 0.3s;
+        }
+
+        .fade-enter-from,
+        .fade-leave-to {
+            opacity: 0;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 text-gray-900">
+
+    <div id="app" class="min-h-screen flex flex-col">
+        <!-- Navbar -->
+        <nav class="bg-white shadow-sm sticky top-0 z-50">
+            <div class="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center">
+                <h1 class="text-2xl font-bold text-orange-600 flex items-center gap-2">
+                    🍔 RestoApp
+                </h1>
+                <div class="flex gap-4 text-sm font-medium">
+                    <button @click="currentView = 'client'"
+                        :class="currentView === 'client' ? 'text-orange-600' : 'text-gray-500 hover:text-orange-600'">
+                        Menú Cliente
+                    </button>
+                    <button @click="currentView = 'kitchen'"
+                        :class="currentView === 'kitchen' ? 'text-orange-600' : 'text-gray-500 hover:text-orange-600'">
+                        Cocina
+                    </button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="flex-1 p-4 max-w-7xl mx-auto w-full">
+
+            <!-- CLIENT VIEW -->
+            <div v-if="currentView === 'client'">
+                <!-- Categories -->
+                <div class="flex gap-2 overflow-x-auto pb-4 mb-4 scrollbar-hide">
+                    <button v-for="cat in categories" :key="cat" @click="selectedCategory = cat"
+                        class="px-4 py-2 rounded-full whitespace-nowrap text-sm font-medium transition-colors border"
+                        :class="selectedCategory === cat ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-gray-600 border-gray-200'">
+                        {{ cat }}
+                    </button>
+                </div>
+
+                <!-- Products -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pb-20">
+                    <div v-for="product in filteredProducts" :key="product.id"
+                        class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <h3 class="font-bold text-lg text-gray-800">{{ product.name }}</h3>
+                                <p class="text-gray-500 text-sm mt-1 mb-2">{{ product.description }}</p>
+                                <p class="font-bold text-orange-600 text-lg">${{ product.price.toFixed(2) }}</p>
+                            </div>
+                        </div>
+
+                        <!-- Add to Cart UI -->
+                        <div class="mt-4 pt-3 border-t">
+                            <div v-if="activeProduct === product.id" class="bg-gray-50 p-2 rounded animate-in fade-in">
+                                <div class="flex justify-between items-center mb-2">
+                                    <span class="text-xs font-bold uppercase text-gray-500">Cantidad</span>
+                                    <div class="flex items-center gap-3 bg-white border rounded px-2">
+                                        <button @click="qty > 1 ? qty-- : null"
+                                            class="text-lg text-gray-500 hover:text-orange-600">-</button>
+                                        <span class="font-bold w-4 text-center">{{ qty }}</span>
+                                        <button @click="qty++"
+                                            class="text-lg text-gray-500 hover:text-orange-600">+</button>
+                                    </div>
+                                </div>
+                                <input v-model="note" type="text" placeholder="Notas (ej: Sin hielo)"
+                                    class="w-full text-sm p-2 border rounded mb-2" />
+                                <div class="flex gap-2">
+                                    <button @click="activeProduct = null"
+                                        class="flex-1 py-1 text-sm bg-gray-200 rounded">Cancelar</button>
+                                    <button @click="addToCart(product)"
+                                        class="flex-1 py-1 text-sm bg-orange-600 text-white rounded font-bold shadow-lg shadow-orange-200">Añadir</button>
+                                </div>
+                            </div>
+                            <button v-else @click="startAdd(product.id)"
+                                class="w-full py-2 text-sm font-bold text-orange-600 bg-orange-50 rounded hover:bg-orange-100">
+                                Agregar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating Cart Button -->
+                <button v-if="cart.length > 0" @click="showCart = true"
+                    class="fixed bottom-6 right-6 bg-gray-900 text-white px-6 py-4 rounded-full shadow-2xl flex items-center gap-3 transition-transform hover:scale-105 z-40">
+                    <i data-lucide="shopping-bag"></i>
+                    <span class="font-bold text-lg">{{ cartCount }} items | ${{ cartTotal.toFixed(2) }}</span>
+                </button>
+            </div>
+
+            <!-- KITCHEN VIEW -->
+            <div v-else class="min-h-[80vh]">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold">Comandas en Cocina</h2>
+                    <div class="text-sm text-gray-500">Auto-actualizando...</div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    <div v-if="orders.length === 0"
+                        class="col-span-full text-center py-20 text-gray-400 border-2 border-dashed rounded-xl">
+                        No hay pedidos activos
+                    </div>
+                    <div v-for="order in orders" :key="order.id"
+                        class="rounded-lg shadow-sm border p-4 flex flex-col justify-between transition-all duration-300"
+                        :class="{
+                        'border-l-4 border-l-red-500 bg-white': order.status === 'pending',
+                        'border-l-4 border-l-orange-500 bg-orange-50': order.status === 'preparing',
+                        'border-l-4 border-l-green-500 bg-green-50': order.status === 'ready'
+                    }">
+                        <div class="mb-4">
+                            <div class="flex justify-between items-start mb-2 border-b pb-2 border-black/5">
+                                <div>
+                                    <span class="text-xl font-bold">Mesa {{ order.tableNumber }}</span>
+                                    <div class="text-xs text-gray-500 mt-1">#{{ order.id.slice(-4) }}</div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-xs font-bold uppercase tracking-wider" :class="{
+                                        'text-red-600': order.status === 'pending',
+                                        'text-orange-600': order.status === 'preparing',
+                                        'text-green-600': order.status === 'ready'
+                                    }">
+                                        {{ statusLabel(order.status) }}
+                                    </span>
+                                    <div class="text-xs text-gray-400 mt-1">{{ timeAgo(order.timestamp) }}</div>
+                                </div>
+                            </div>
+                            <div class="space-y-2">
+                                <div v-for="(item, idx) in order.items" :key="idx" class="flex gap-2 text-sm">
+                                    <span class="font-bold bg-white border px-1.5 rounded h-fit">{{ item.quantity
+                                        }}</span>
+                                    <div>
+                                        <span class="text-gray-900">{{ item.name }}</span>
+                                        <div v-if="item.note"
+                                            class="text-xs text-red-500 bg-red-50 px-1 rounded inline-block">Note: {{
+                                            item.note }}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <button @click="advanceOrder(order)"
+                            class="w-full py-2 rounded font-bold text-sm shadow-sm transition-colors flex justify-center items-center gap-2"
+                            :class="{
+                            'bg-orange-600 text-white hover:bg-orange-700': order.status === 'pending',
+                            'bg-green-600 text-white hover:bg-green-700': order.status === 'preparing',
+                            'bg-gray-800 text-white hover:bg-gray-900': order.status === 'ready'
+                        }">
+                            {{ actionLabel(order.status) }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- CART MODAL -->
+        <div v-if="showCart" class="fixed inset-0 z-50 flex justify-end">
+            <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" @click="showCart = false"></div>
+            <div
+                class="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
+                <div class="p-4 border-b flex justify-between items-center bg-gray-50">
+                    <h2 class="font-bold text-lg">Tu Pedido</h2>
+                    <button @click="showCart = false" class="p-2 hover:bg-gray-200 rounded-full"><i
+                            data-lucide="x"></i></button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                    <div v-if="cart.length === 0" class="text-center text-gray-400 mt-10">Vacío</div>
+                    <div v-for="(item, i) in cart" :key="i" class="flex justify-between border-b pb-4">
+                        <div>
+                            <div class="font-bold text-gray-800">{{ item.quantity }}x {{ item.name }}</div>
+                            <div v-if="item.note" class="text-xs text-orange-600">{{ item.note }}</div>
+                        </div>
+                        <div class="text-right">
+                            <div>${{ (item.price * item.quantity).toFixed(2) }}</div>
+                            <button @click="removeFromCart(i)" class="text-xs text-red-500 underline">Eliminar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-4 bg-gray-50 border-t">
+                    <div class="flex justify-between text-xl font-bold mb-4">
+                        <span>Total</span>
+                        <span>${{ cartTotal.toFixed(2) }}</span>
+                    </div>
+                    <div v-if="cart.length > 0">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Número de Mesa</label>
+                        <input v-model="tableNumber" type="text" placeholder="Ej: 5"
+                            class="w-full p-3 border rounded-lg mb-3" />
+                        <button @click="submitOrder"
+                            class="w-full py-3 bg-gray-900 text-white font-bold rounded-lg hover:bg-gray-800">
+                            Confirmar Pedido
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // State
+                const currentView = ref('client');
+                const products = ref([
+                    { id: '1', name: 'Hamburguesa Doble', price: 15.00, category: 'Hamburguesas', description: 'Doble carne, queso cheddar, bacon.' },
+                    { id: '2', name: 'Hamburguesa Pollo', price: 12.00, category: 'Hamburguesas', description: 'Pollo crujiente, lechuga, mayonesa.' },
+                    { id: '3', name: 'Papas Fritas', price: 5.00, category: 'Acompañamientos', description: 'Porción grande.' },
+                    { id: '4', name: 'Aros de Cebolla', price: 6.00, category: 'Acompañamientos', description: 'Con salsa BBQ.' },
+                    { id: '5', name: 'Coca Cola', price: 2.50, category: 'Bebidas', description: 'Lata 355ml.' },
+                    { id: '6', name: 'Tacos Al Pastor', price: 10.00, category: 'Tacos', description: 'Orden de 3 con piña.' },
+                ]);
+                const selectedCategory = ref('Todos');
+
+                // Cart State
+                const cart = ref([]);
+                const showCart = ref(false);
+                const tableNumber = ref('');
+
+                // Order Logic for UI
+                const activeProduct = ref(null);
+                const qty = ref(1);
+                const note = ref('');
+
+                // Kitchen State (Mock Database)
+                const orders = ref([]);
+
+                // Load Orders from LocalStorage for persistence in this demo
+                onMounted(() => {
+                    const saved = localStorage.getItem('resto_orders');
+                    if (saved) orders.value = JSON.parse(saved);
+
+                    // Icon re-render
+                    setTimeout(() => lucide.createIcons(), 100);
+                });
+
+                // Computed
+                const categories = computed(() => ['Todos', ...new Set(products.value.map(p => p.category))]);
+
+                const filteredProducts = computed(() => {
+                    if (selectedCategory.value === 'Todos') return products.value;
+                    return products.value.filter(p => p.category === selectedCategory.value);
+                });
+
+                const cartTotal = computed(() => cart.value.reduce((sum, i) => sum + (i.price * i.quantity), 0));
+                const cartCount = computed(() => cart.value.reduce((sum, i) => sum + i.quantity, 0));
+
+                // Methods
+                const startAdd = (id) => {
+                    activeProduct.value = id;
+                    qty.value = 1;
+                    note.value = '';
+                };
+
+                const addToCart = (product) => {
+                    cart.value.push({
+                        ...product,
+                        quantity: qty.value,
+                        note: note.value
+                    });
+                    activeProduct.value = null;
+                    // Toast or feedback here
+                };
+
+                const removeFromCart = (index) => {
+                    cart.value.splice(index, 1);
+                };
+
+                const submitOrder = () => {
+                    if (!tableNumber.value) {
+                        alert('Por favor ingresa un número de mesa');
+                        return;
+                    }
+
+                    const newOrder = {
+                        id: 'ORD-' + Math.floor(Math.random() * 10000),
+                        tableNumber: tableNumber.value,
+                        items: [...cart.value],
+                        total: cartTotal.value,
+                        status: 'pending',
+                        timestamp: new Date().toISOString()
+                    };
+
+                    orders.value.push(newOrder);
+                    saveOrders();
+
+                    // Reset
+                    cart.value = [];
+                    tableNumber.value = '';
+                    showCart.value = false;
+
+                    alert('Pedido Enviado a Cocina!');
+                };
+
+                const advanceOrder = (order) => {
+                    if (order.status === 'pending') order.status = 'preparing';
+                    else if (order.status === 'preparing') order.status = 'ready';
+                    else if (order.status === 'ready') {
+                        // Remove or mark delivered
+                        orders.value = orders.value.filter(o => o.id !== order.id);
+                    }
+                    saveOrders();
+                };
+
+                const saveOrders = () => {
+                    localStorage.setItem('resto_orders', JSON.stringify(orders.value));
+                };
+
+                const statusLabel = (s) => {
+                    return { pending: 'Pendiente', preparing: 'En Preparación', ready: 'Listo' }[s];
+                };
+
+                const actionLabel = (s) => {
+                    return { pending: 'Comenzar', preparing: 'Marcar Listo', ready: 'Entregar' }[s];
+                };
+
+                const timeAgo = (iso) => {
+                    const min = Math.floor((new Date() - new Date(iso)) / 60000);
+                    return min < 1 ? 'Ahora' : `Hace ${min} min`;
+                };
+
+                return {
+                    currentView, products, categories, selectedCategory, filteredProducts,
+                    cart, showCart, tableNumber, cartTotal, cartCount,
+                    activeProduct, qty, note, startAdd, addToCart, removeFromCart, submitOrder,
+                    orders, advanceOrder, statusLabel, actionLabel, timeAgo
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+
+</html>
